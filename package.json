@@ -1,0 +1,13 @@
+{
+  "name": "twiggy-genie-ai",
+  "version": "1.0.0",
+  "description": "India AI Open, Round 2, AI Engineer (Build). Seed your Twiggy Commerce API from these files.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}
