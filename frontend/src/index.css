@@ -9,3 +9,18 @@ html, body {
   color: #0f172a;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
+.tabs{position:sticky;top:0;z-index:20;display:flex;gap:8px;margin-bottom:16px;padding:8px 0;background:inherit}
+.tabs a,.tabs button{flex:1;text-align:center;padding:12px;border-radius:999px;font-weight:600;font-size:14px;border:1px solid #fb923c55;transition:transform .15s}
+.tabs a.on{background:linear-gradient(90deg,#f97316,#ef4444);color:#fff}
+button{cursor:pointer;transition:transform .15s,filter .15s}
+button:hover,.tabs a:hover{transform:translateY(-2px);filter:brightness(1.1)}
+.view-grid[data-view="chat"]>aside{display:none}
+.view-grid[data-view="chat"]>:not(aside){grid-column:1/-1}
+.view-grid[data-view="orders"]>:not(aside){display:none}
+.view-grid[data-view="orders"]>aside{grid-column:1/-1}
+.cancel-btn{margin-top:10px;width:100%;padding:10px;border-radius:12px;background:#dc2626;color:#fff;font-weight:700}
+.dark main{background:#0f1115;color:#f1f5f9}
+.dark .bg-white,.dark .bg-slate-50,.dark .bg-slate-100,.dark .bg-emerald-50{background-color:#1a1e26}
+.dark [class*="text-slate-"]{color:#cbd5e1}
+.dark [class*="border-slate-"]{border-color:#313846}
+.dark input,.dark select,.dark textarea{background:#11141a;color:#f1f5f9}

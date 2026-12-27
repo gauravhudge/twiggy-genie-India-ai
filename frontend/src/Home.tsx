@@ -286,6 +286,7 @@ export default function Page() {
 
   async function subscribeOrderStream(orderId: string, msgId: string) {
     setActiveOrderId(orderId);
+    window.location.hash = "orders";
     try {
       const res = await fetch(`/api/orders/${orderId}/stream`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -514,6 +515,35 @@ export default function Page() {
 
   const meal = useMemo(() => mealByHour(), []);
 
+  // Tabs live in the URL hash, so refresh and Back keep you on the same page.
+  const [view, setView] = useState(() => (window.location.hash === "#orders" ? "orders" : "chat"));
+  const [dark, setDark] = useState(() => localStorage.getItem("twiggy_theme") !== "light");
+  useEffect(() => {
+    const onHash = () => setView(window.location.hash === "#orders" ? "orders" : "chat");
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", dark);
+    localStorage.setItem("twiggy_theme", dark ? "dark" : "light");
+  }, [dark]);
+  useEffect(() => {
+    if (!token || !activeOrderId) return;
+    const load = () => api(`/api/orders/${activeOrderId}`).then((r: any) => setActiveOrder(r.order || r)).catch(() => {});
+    load();
+    const timer = setInterval(load, 8000);
+    return () => clearInterval(timer);
+  }, [token, activeOrderId]);
+  async function cancelActiveOrder() {
+    if (!window.confirm("Cancel this order?")) return;
+    try {
+      const r: any = await api(`/api/orders/${activeOrderId}`, { method: "PATCH" });
+      setActiveOrder(r.order);
+    } catch (e: any) {
+      setErrorMsg(e?.message || "Could not cancel the order");
+    }
+  }
+
   if (!token || !user) {
     return (
       <main className="min-h-screen bg-slate-50 p-4 md:p-8">
@@ -736,7 +766,12 @@ export default function Page() {
           <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{errorMsg}</div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-3">
+        <nav className="tabs">
+          <a href="#chat" className={view === "chat" ? "on" : ""}>💬 Genie</a>
+          <a href="#orders" className={view === "orders" ? "on" : ""}>🛵 Cart & tracking</a>
+          <button onClick={() => setDark(!dark)}>{dark ? "☀️ Light" : "🌙 Dark"}</button>
+        </nav>
+        <div data-view={view} className="view-grid grid gap-4 lg:grid-cols-3">
           <section className="flex min-h-[70vh] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
             <div className="flex-1 space-y-3 overflow-y-auto p-4">
               {messages.map((m) => (
@@ -982,6 +1017,9 @@ export default function Page() {
                     Status:{" "}
                     <span className="font-semibold">{activeOrder?.status || "PLACED"}</span>
                   </div>
+                  {["PLACED", "ACCEPTED"].includes(activeOrder?.status || "PLACED") && (
+                    <button onClick={cancelActiveOrder} className="cancel-btn">✕ Cancel order</button>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].map(
                       (st) => {

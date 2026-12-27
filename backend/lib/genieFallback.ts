@@ -121,13 +121,13 @@ export function isAmbiguousRequest(text: string): boolean {
   const t = String(text || "").trim().toLowerCase();
   if (!t || isAffirmative(t) || isModifyText(t)) return false;
   const cues =
-    /(spicy|mild|light|jain|veg|nonveg|non-veg|egg|biryani|dosa|paneer|prawn|fish|chicken|mutton|crab|noodles|rice|thali|salad|khichdi|chaat|puri|vada|dabeli|bhaji|jamun|custard|brownie|chikki|rasmalai|idli|upma|lemon|manchurian|butter|dal|chole|paratha|jeera|usual|same as last|repeat|under|below|budget|Ã¢â€šÂ¹|rs\.?|inr|\d+\s*(?:min|minute)|arrives|within|lunch|dinner|breakfast|snack|chinese|south indian|north indian|coastal|street food|healthy|dessert)/i;
+    /(spicy|mild|light|jain|veg|nonveg|non-veg|egg|biryani|dosa|paneer|prawn|fish|chicken|mutton|crab|noodles|rice|thali|salad|khichdi|chaat|puri|vada|dabeli|bhaji|jamun|custard|brownie|chikki|rasmalai|idli|upma|lemon|manchurian|butter|dal|chole|paratha|jeera|usual|same as last|repeat|under|below|budget|₹|rs\.?|inr|\d+\s*(?:min|minute)|arrives|within|lunch|dinner|breakfast|snack|chinese|south indian|north indian|coastal|street food|healthy|dessert)/i;
   if (cues.test(t)) return false;
   if (/^(something|anything|whatever|surprise me|food|order food|something nice|something good|anything nice|anything good|kuch bhi|kuch accha|kuch acha|kuch tasty|i am hungry|i'm hungry|hungry)[\s.!?]*$/i.test(t)) {
     return true;
   }
   const words = t.split(/\s+/).filter(Boolean);
-  if (words.length <= 3 && !/[\dÃ¢â€šÂ¹]/.test(t)) return true;
+  if (words.length <= 3 && !/[\d₹]/.test(t)) return true;
   return false;
 }
 
@@ -135,7 +135,7 @@ export function parseBudget(text: string): number | undefined {
   const t = String(text || "").toLowerCase();
   const matches = [
     ...t.matchAll(
-      /(?:under|below|less than|upto|up to|within|max(?:imum)?|budget(?: of)?|Ã¢â€šÂ¹|rs\.?|inr)\s*(?:rs\.?|Ã¢â€šÂ¹|inr)?\s*(\d{2,5})/g
+      /(?:under|below|less than|upto|up to|within|max(?:imum)?|budget(?: of)?|₹|rs\.?|inr)\s*(?:rs\.?|₹|inr)?\s*(\d{2,5})/g
     ),
   ];
   for (const m of matches) {
@@ -290,18 +290,18 @@ async function callTool(
 async function respondWithPreview(emit: EmitFn, preview: any, user: AuthUser) {
   const cart = preview.cart;
   const itemsText = cart.items
-    .map((i: any) => `Ã¢â‚¬Â¢ ${i.quantity} Ãƒâ€” ${i.name} Ã¢â‚¬â€ Ã¢â€šÂ¹${i.line_total}`)
+    .map((i: any) => `• ${i.quantity} × ${i.name} — ₹${i.line_total}`)
     .join("\n");
   const total = cart.total;
   const requireSecond = Boolean(preview.requires_second_confirm);
-  const base = `Here's your preview from ${cart.restaurant?.name || "the restaurant"}:\n${itemsText}\nTotal: Ã¢â€šÂ¹${total} (tax Ã¢â€šÂ¹0, delivery Ã¢â€šÂ¹0) Ã‚Â· ETA ~${cart.eta_minutes} min Ã‚Â· Deliver to: ${preview.address}`;
+  const base = `Here's your preview from ${cart.restaurant?.name || "the restaurant"}:\n${itemsText}\nTotal: ₹${total} (tax ₹0, delivery ₹0) · ETA ~${cart.eta_minutes} min · Deliver to: ${preview.address}`;
   if (requireSecond) {
     const budgetNote = preview.budget_exceeded
-      ? ` This is also above your default budget of Ã¢â€šÂ¹${preview.effective_budget}.`
+      ? ` This is also above your default budget of ₹${preview.effective_budget}.`
       : "";
     await emitText(
       emit,
-      `${base}\nÃ¢Å¡Â Ã¯Â¸Â This total is above Ã¢â€šÂ¹2,000.${budgetNote} Please confirm again by replying "yes, confirm" to place the order.`
+      `${base}\n⚠️ This total is above ₹2,000.${budgetNote} Please confirm again by replying "yes, confirm" to place the order.`
     );
   } else {
     await emitText(emit, `${base}\nReply "yes" to confirm and place the order.`);
@@ -448,7 +448,7 @@ async function handleBlockedCuisine(
   if (alt) {
     await emitText(
       emit,
-      `I can't order ${cuisine} food because all matching dishes ${reasons.join(", ") || "conflict with your profile"}. A safe alternative is ${alt.name} (Ã¢â€šÂ¹${alt.price}) from ${alt.restaurant_name}. Would you like me to add that instead?`
+      `I can't order ${cuisine} food because all matching dishes ${reasons.join(", ") || "conflict with your profile"}. A safe alternative is ${alt.name} (₹${alt.price}) from ${alt.restaurant_name}. Would you like me to add that instead?`
     );
   } else {
     await emitText(
@@ -488,7 +488,20 @@ export async function runDeterministicTurn(
 
   if (isCancelRequest(text)) {
     const currentCart = await getCartForUser(user);
-    if (currentCart.items.length > 0 || state?.lastConfirmationId) {
+    // With an empty cart, "cancel" means the latest order. Only report success if it really changed.
+    if (!currentCart.items.length && /cancel/i.test(text)) {
+      const done = await sql`
+        UPDATE orders SET status = 'CANCELLED', status_updated_at = NOW()
+        WHERE id = (SELECT id FROM orders WHERE user_id = ${user.id} ORDER BY created_at DESC LIMIT 1)
+          AND status IN ('PLACED', 'ACCEPTED')
+        RETURNING id`;
+      if (done.length) await sql`INSERT INTO order_events (order_id, status) VALUES (${done[0].id}, 'CANCELLED')`;
+      await emitText(emit, done.length
+        ? "Your latest order is cancelled."
+        : "There is no order that can still be cancelled.");
+      return;
+    }
+    if (currentCart.items.length > 0) {
       await sql`DELETE FROM cart_items WHERE user_id = ${user.id}`;
       const empty = await getCartForUser(user);
       const tcId = crypto.randomUUID();
@@ -510,7 +523,7 @@ export async function runDeterministicTurn(
       );
       await emitText(
         emit,
-        "Order cancelled and cart cleared. Tell me whenever you want to order something else."
+        "Cart cleared. Tell me whenever you want to order something else."
       );
       return;
     }
@@ -535,12 +548,12 @@ export async function runDeterministicTurn(
       const o = res.data.order;
       await emitText(
         emit,
-        `Order placed! Order ID ${o.id}. Total Ã¢â€šÂ¹${o.total}, ETA ~${o.eta_minutes} min. I'll track it live for you.`
+        `Order placed! Order ID ${o.id}. Total ₹${o.total}, ETA ~${o.eta_minutes} min. I'll track it live for you.`
       );
     } else {
       await emitText(
         emit,
-        `I couldn't place the order: ${res.error}. Let me refresh your cart Ã¢â‚¬â€ please preview again.`
+        `I couldn't place the order: ${res.error}. Let me refresh your cart — please preview again.`
       );
       await callTool(emit, "view_cart", {}, () => viewUserCart(user));
     }
@@ -668,7 +681,7 @@ export async function runDeterministicTurn(
   if (isAmbiguousRequest(text) && cart.items.length === 0) {
     await emitText(
       emit,
-      `What are you in the mood for? Tell me a cuisine, a dish, a budget (for example under Ã¢â€šÂ¹300), or how spicy you'd like it.`
+      `What are you in the mood for? Tell me a cuisine, a dish, a budget (for example under ₹300), or how spicy you'd like it.`
     );
     return;
   }
@@ -677,7 +690,7 @@ export async function runDeterministicTurn(
   if (/\b(usual|same as last|repeat|mera usual|regular)\b/i.test(low)) {
     const pref = await getUserPreferenceSummary(user.id);
     if (!pref?.usual_dish_id) {
-      await emitText(emit, `You don't have a past order yetÃ¢â‚¬â€what would you like to order?`);
+      await emitText(emit, `You don't have a past order yet—what would you like to order?`);
       return;
     }
     const addRes = await callTool(
@@ -748,7 +761,7 @@ export async function runDeterministicTurn(
       );
       let altText = "";
       if (alt) {
-        altText = ` A safe alternative is ${alt.name} (Ã¢â€šÂ¹${alt.price}) from ${alt.restaurant_name}. Would you like me to add that instead?`;
+        altText = ` A safe alternative is ${alt.name} (₹${alt.price}) from ${alt.restaurant_name}. Would you like me to add that instead?`;
       }
       await emitText(
         emit,
