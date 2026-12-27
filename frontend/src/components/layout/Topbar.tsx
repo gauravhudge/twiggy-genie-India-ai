@@ -27,7 +27,7 @@ export default function Topbar({
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <button className="icon-button" onClick={onToggleSidebar}>
+        <button className="icon-button" type="button" onClick={onToggleSidebar} aria-label="Toggle navigation menu">
           ☰
         </button>
         <div>

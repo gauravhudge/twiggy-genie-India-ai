@@ -26,6 +26,14 @@ export default function MainLayout({
 }: MainLayoutProps) {
   return (
     <div className={`app-shell ${theme}`}>
+      {!collapsed && (
+        <button
+          type="button"
+          className="mobile-sidebar-backdrop"
+          aria-label="Close navigation menu"
+          onClick={onToggleSidebar}
+        />
+      )}
       <Sidebar
         activePage={activePage}
         onNavigate={onNavigate}

@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase.js";
 import authMiddleware from "../middleware/auth.js";
+import { findBlockedAllergens } from "../lib/foodSafety.js";
 
 const router = Router();
 
@@ -74,9 +75,7 @@ async function getOrderSnapshot(userId: string) {
   }
 
   const diet = String(profile.diet || "veg").toLowerCase();
-  const userAllergens = (profile.allergens || []).map(
-    (a: string) => a.toLowerCase()
-  );
+  const userAllergens = profile.allergens || [];
 
   const orderItems = items.map(item => {
     const dish = dishes.find(d => d.dish_id === item.dish_id)!;
@@ -100,12 +99,9 @@ async function getOrderSnapshot(userId: string) {
       throw new Error(`${dish.name} violates your eggetarian preference`);
     }
 
-    const dishAllergens = (dish.allergens || []).map(
-      (a: string) => a.toLowerCase()
-    );
-
-    const blocked = userAllergens.filter(
-      (a: string) => dishAllergens.includes(a)
+    const blocked = findBlockedAllergens(
+      userAllergens,
+      dish.allergens || []
     );
 
     if (blocked.length > 0) {
@@ -189,7 +185,8 @@ router.post("/place", async (req, res) => {
   try {
     const schema = z.object({
       confirmation_id: z.string().uuid(),
-      delivery_address: z.string().trim().min(5).max(500)
+      delivery_address: z.string().trim().min(5).max(500),
+      high_value_approved: z.boolean().optional().default(false)
     });
 
     const parsed = schema.safeParse(req.body);
@@ -201,7 +198,7 @@ router.post("/place", async (req, res) => {
       });
     }
 
-    const { confirmation_id, delivery_address } = parsed.data;
+    const { confirmation_id, delivery_address, high_value_approved } = parsed.data;
 
     const { data: confirmation, error: confirmationError } =
       await supabase
@@ -227,6 +224,13 @@ router.post("/place", async (req, res) => {
     }
 
     const snapshot = await getOrderSnapshot(req.userId!);
+
+    if (snapshot.total > 2000 && !high_value_approved) {
+      return res.status(400).json({
+        success: false,
+        message: "This order exceeds ₹2,000 and requires additional explicit approval."
+      });
+    }
 
     if (snapshot.cartId !== confirmation.cart_id) {
       return res.status(400).json({
@@ -300,6 +304,24 @@ router.post("/place", async (req, res) => {
       success: false,
       message: error instanceof Error ? error.message : "Could not place order"
     });
+  }
+});
+
+// LIST THE AUTHENTICATED USER'S ORDERS
+router.get("/", async (req, res) => {
+  try {
+    const { data: orders, error } = await supabase
+      .from("orders")
+      .select("id, status, total_amount, delivery_address, created_at, restaurant_id")
+      .eq("user_id", req.userId!)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (error) throw error;
+    return res.json({ success: true, orders: orders || [] });
+  } catch (error) {
+    console.error("Order history error:", error);
+    return res.status(500).json({ success: false, message: "Could not load order history" });
   }
 });
 

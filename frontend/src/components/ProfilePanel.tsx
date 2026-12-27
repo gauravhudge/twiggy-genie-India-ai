@@ -16,13 +16,13 @@ type ProfilePanelProps = {
 }
 
 const allergenOptions = [
-  'dairy',
-  'gluten',
-  'soy',
-  'peanut',
-  'tree_nut',
-  'egg',
-  'shellfish',
+  { value: 'dairy', label: 'Dairy', icon: '🥛' },
+  { value: 'gluten', label: 'Gluten', icon: '🌾' },
+  { value: 'soy', label: 'Soy', icon: '🫘' },
+  { value: 'peanut', label: 'Peanuts', icon: '🥜' },
+  { value: 'tree_nut', label: 'Tree nuts', icon: '🌰' },
+  { value: 'egg', label: 'Egg', icon: '🥚' },
+  { value: 'shellfish', label: 'Shellfish', icon: '🦐' },
 ]
 
 export default function ProfilePanel({
@@ -41,58 +41,84 @@ export default function ProfilePanel({
   return (
     <aside className="profile-panel" id="profile">
       <div className="panel-heading">
-        <div>
-          <span className="panel-icon">⚙️</span>
-          <h3>Your food profile</h3>
+        <div className="profile-heading-copy">
+          <span className="panel-icon" aria-hidden="true">✳</span>
+          <div>
+            <h3>Your food profile</h3>
+            <p className="profile-intro">A few details help Genie find food that fits you.</p>
+          </div>
         </div>
         <span className="small-label">PERSONALIZE</span>
       </div>
 
       <form onSubmit={onSubmit}>
-        <label htmlFor="diet">Food preference</label>
-        <select
-          id="diet"
-          value={diet}
-          onChange={(event) => setDiet(event.target.value)}
-        >
-          <option value="veg">Vegetarian</option>
-          <option value="jain">Jain</option>
-          <option value="eggetarian">Eggetarian</option>
-          <option value="nonveg">Non-vegetarian</option>
-        </select>
-
-        <label htmlFor="city">Your city</label>
-        <input
-          id="city"
-          value={city}
-          onChange={(event) => setCity(event.target.value)}
-          placeholder="Enter your city"
-          required
-        />
-
-        <label htmlFor="budget">Budget per order (₹)</label>
-        <input
-          id="budget"
-          type="number"
-          min="1"
-          value={budget}
-          onChange={(event) => setBudget(event.target.value)}
-          required
-        />
-
-        <label>Allergies to avoid</label>
-        <div className="allergen-list">
-          {allergenOptions.map((allergen) => (
-            <label className="allergen-option" key={allergen}>
-              <input
-                type="checkbox"
-                checked={allergens.includes(allergen)}
-                onChange={() => toggleAllergen(allergen)}
-              />
-              <span>{allergen.replace('_', ' ')}</span>
-            </label>
-          ))}
+        <div className="profile-field">
+          <label htmlFor="diet">Food preference</label>
+          <select
+            id="diet"
+            value={diet}
+            onChange={(event) => setDiet(event.target.value)}
+          >
+            <option value="veg">Vegetarian</option>
+            <option value="jain">Jain</option>
+            <option value="eggetarian">Eggetarian</option>
+            <option value="nonveg">Non-vegetarian</option>
+          </select>
         </div>
+
+        <div className="profile-field">
+          <label htmlFor="city">Your city</label>
+          <input
+            id="city"
+            value={city}
+            onChange={(event) => setCity(event.target.value)}
+            placeholder="e.g. Pune"
+            autoComplete="address-level2"
+            required
+          />
+        </div>
+
+        <div className="profile-field">
+          <label htmlFor="budget">Budget per order</label>
+          <div className="budget-input-wrap">
+            <span aria-hidden="true">₹</span>
+            <input
+              id="budget"
+              type="number"
+              min="1"
+              value={budget}
+              onChange={(event) => setBudget(event.target.value)}
+              placeholder="500"
+              required
+            />
+          </div>
+        </div>
+
+        <fieldset className="allergen-fieldset">
+          <legend>Ingredients to avoid</legend>
+          <p className="allergen-help">Select any allergens or ingredients you need to avoid.</p>
+          <div className="allergen-list">
+            {allergenOptions.map((allergen) => {
+              const selected = allergens.includes(allergen.value)
+              return (
+                <label className={`allergen-option${selected ? ' selected' : ''}`} key={allergen.value}>
+                  <input
+                    type="checkbox"
+                    name="allergens"
+                    value={allergen.value}
+                    checked={selected}
+                    onChange={() => toggleAllergen(allergen.value)}
+                  />
+                  <span className="allergen-chip-content">
+                    <span className="allergen-emoji" aria-hidden="true">{allergen.icon}</span>
+                    <span>{allergen.label}</span>
+                    <span className="allergen-check" aria-hidden="true">✓</span>
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
 
         <button
           className="primary-button profile-submit"
@@ -100,15 +126,13 @@ export default function ProfilePanel({
           disabled={profileLoading}
         >
           {profileLoading
-            ? 'Creating profile...'
-            : token
-              ? 'Update my profile'
-              : 'Create Profile'}
+            ? token ? 'Saving preferences…' : 'Creating your profile…'
+            : token ? 'Save my preferences' : 'Create my food profile'}
         </button>
       </form>
 
       <p className="privacy-note">
-        🔒 Your food preferences help Genie filter unsuitable dishes.
+        <span aria-hidden="true">🔒</span> Your preferences are used to help filter unsuitable dishes. Always confirm ingredients with the restaurant.
       </p>
     </aside>
   )

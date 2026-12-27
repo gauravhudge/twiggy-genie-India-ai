@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { supabase } from "../lib/supabase.js";
 import authMiddleware from "../middleware/auth.js";
+import { findBlockedAllergens } from "../lib/foodSafety.js";
 
 const router = Router();
 
@@ -185,16 +186,9 @@ router.post("/items", async (req, res) => {
       });
     }
 
-    const userAllergens = (profile.allergens || []).map(
-      (a: string) => a.toLowerCase()
-    );
-
-    const dishAllergens = (dish.allergens || []).map(
-      (a: string) => a.toLowerCase()
-    );
-
-    const unsafeAllergens = userAllergens.filter(
-      (a: string) => dishAllergens.includes(a)
+    const unsafeAllergens = findBlockedAllergens(
+      profile.allergens || [],
+      dish.allergens || []
     );
 
     if (unsafeAllergens.length > 0) {

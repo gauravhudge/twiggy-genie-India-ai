@@ -9,6 +9,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import restaurantRoutes from "./routes/restaurants.js";
 import chatRoutes from "./routes/chat.js";
+import profileRoutes from "./routes/profile.js";
 
 dotenv.config();
 
@@ -44,6 +45,7 @@ app.use("/api/eval", evalRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/chat", chatRoutes);
+app.use("/api/profile", profileRoutes);
 
 app.get("/api/auth-test", authMiddleware, (req, res) => {
   res.json({

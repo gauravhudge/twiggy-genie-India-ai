@@ -56,12 +56,27 @@ const suggestions = [
   'Find highly rated food in Pune',
 ]
 
+const readStoredArray = <T,>(key: string, fallback: T[]): T[] => {
+  try {
+    const value = localStorage.getItem(key)
+    const parsed = value ? JSON.parse(value) : fallback
+    return Array.isArray(parsed) ? parsed as T[] : fallback
+  } catch {
+    return fallback
+  }
+}
+
+const welcomeMessages: Message[] = [{
+  role: 'assistant',
+  content: "Hey! I'm Twiggy Genie 🌿 Set up your food preferences and let's find something delicious!",
+}]
+
 function App() {
   const [diet, setDiet] = useState('veg')
   const [city, setCity] = useState('Pune')
   const [budget, setBudget] = useState('500')
   const [allergens, setAllergens] = useState<string[]>([])
-  const [token, setToken] = useState('')
+  const [token, setToken] = useState(() => localStorage.getItem('twiggy-access-token') || '')
   const [profileLoading, setProfileLoading] = useState(false)
 
  const validPages = [
@@ -82,7 +97,16 @@ const [activePage, setActivePage] = useState(() => {
 useEffect(() => {
   localStorage.setItem('twiggy-active-page', activePage)
 }, [activePage])
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia('(max-width: 640px)').matches)
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 640px)')
+    const handleViewportChange = (event: MediaQueryListEvent) => {
+      setSidebarCollapsed(event.matches)
+    }
+    media.addEventListener('change', handleViewportChange)
+    return () => media.removeEventListener('change', handleViewportChange)
+  }, [])
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
   return localStorage.getItem('twiggy-theme') === 'light' ? 'light' : 'dark'
 })
@@ -90,13 +114,7 @@ useEffect(() => {
 useEffect(() => {
   localStorage.setItem('twiggy-theme', theme)
 }, [theme])
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      role: 'assistant',
-      content:
-        "Hey! I'm Twiggy Genie 🌿 Set up your food preferences and let's find something delicious!",
-    },
-  ])
+  const [messages, setMessages] = useState<Message[]>(() => readStoredArray<Message>('twiggy-chat-messages', welcomeMessages))
 
   const [input, setInput] = useState('')
   const [chatLoading, setChatLoading] = useState(false)
@@ -116,7 +134,8 @@ const [menuLoading, setMenuLoading] = useState(false)
 const [cartLoading, setCartLoading] = useState(false)
 const [trackLoading, setTrackLoading] = useState(false)
   const [pageError, setPageError] = useState('')
-  const [favourites, setFavourites] = useState<string[]>([])
+  const [favourites, setFavourites] = useState<string[]>(() => readStoredArray<string>('twiggy-favourites', []))
+  const [orderHistory, setOrderHistory] = useState<any[]>([])
 
   const [preview, setPreview] = useState<OrderPreview | null>(null)
   const [deliveryAddress, setDeliveryAddress] = useState('')
@@ -127,6 +146,51 @@ const [trackLoading, setTrackLoading] = useState(false)
     'Content-Type': 'application/json',
     Authorization: `Bearer ${token}`,
   }
+
+  useEffect(() => {
+    if (token) localStorage.setItem('twiggy-access-token', token)
+    else localStorage.removeItem('twiggy-access-token')
+  }, [token])
+
+  useEffect(() => {
+    localStorage.setItem('twiggy-favourites', JSON.stringify(favourites))
+  }, [favourites])
+
+  useEffect(() => {
+    localStorage.setItem('twiggy-chat-messages', JSON.stringify(messages.slice(-50)))
+  }, [messages])
+
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    fetch(`${API_BASE}/api/profile`, { headers: authHeaders })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (response.status === 401) {
+          localStorage.removeItem('twiggy-access-token')
+          if (!cancelled) {
+            setToken('')
+            setError('Your saved session expired. Please create your profile again.')
+          }
+          return
+        }
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'Could not restore your profile.')
+        }
+        if (cancelled) return
+        const profile = data.profile
+        setDiet(profile.diet || 'veg')
+        setCity(profile.city || 'Pune')
+        setBudget(String(profile.budget || 500))
+        setAllergens(Array.isArray(profile.allergens) ? profile.allergens : [])
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not restore your profile.')
+      })
+    return () => { cancelled = true }
+  // authHeaders is intentionally represented by token; this runs on session changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token])
 
   const toggleAllergen = (allergen: string) => {
     setAllergens((current) =>
@@ -144,28 +208,37 @@ const [trackLoading, setTrackLoading] = useState(false)
     setProfileLoading(true)
 
     try {
-      const response = await fetch(`${API_BASE}/api/eval/token`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          diet,
-          allergens,
-          city,
-          budget: Number(budget),
-        }),
+      let updating = Boolean(token)
+      const profileBody = JSON.stringify({ diet, allergens, city, budget: Number(budget) })
+      let response = await fetch(`${API_BASE}${updating ? '/api/profile' : '/api/eval/token'}`, {
+        method: updating ? 'PATCH' : 'POST',
+        headers: updating ? authHeaders : { 'Content-Type': 'application/json' },
+        body: profileBody,
       })
+      let data = await response.json().catch(() => ({}))
 
-      const data = await response.json()
-
-      if (!response.ok || !data.success || !data.token) {
-        throw new Error(data.error || data.message || 'Could not create profile.')
+      // If a restored token expired, transparently create a fresh evaluation session.
+      if (updating && response.status === 401) {
+        localStorage.removeItem('twiggy-access-token')
+        setToken('')
+        updating = false
+        response = await fetch(`${API_BASE}/api/eval/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: profileBody,
+        })
+        data = await response.json().catch(() => ({}))
       }
 
-      setToken(data.token)
+      if (!response.ok || !data.success || (!updating && !data.token)) {
+        throw new Error(data.error || data.message || `Could not save profile (HTTP ${response.status}).`)
+      }
+
+      if (!updating) setToken(data.token)
       setMessages([
         {
           role: 'assistant',
-          content: `Your profile is ready! 🌿
+          content: `${updating ? 'Your profile has been updated' : 'Your profile is ready'}! 🌿
 
 Diet: ${diet}
 City: ${city}
@@ -208,8 +281,13 @@ What are you craving today?`,
 
       const data = await response.json()
 
+      if (response.status === 401) {
+        localStorage.removeItem('twiggy-access-token')
+        setToken('')
+        throw new Error('Your session expired. Please create your food profile again.')
+      }
       if (!response.ok || !data.success) {
-        throw new Error(data.error || data.message || 'Genie could not respond.')
+        throw new Error(data.error || data.message || `Genie could not respond (HTTP ${response.status}).`)
       }
 
       setMessages((current) => [
@@ -220,6 +298,8 @@ What are you craving today?`,
         },
       ])
     } catch (err) {
+      // Keep the message available for retry instead of silently losing it.
+      setInput((current) => current || message)
       setError(err instanceof Error ? err.message : 'Something went wrong.')
     } finally {
       setChatLoading(false)
@@ -395,14 +475,8 @@ const loadMenu = async (restaurant: Restaurant) => {
       return
     }
 
-    if (preview.high_value_warning) {
-      setPageError(
-        'This order is above ₹2,000. Ordering is disabled until the backend supports the required second approval.',
-      )
-      return
-    }
-
     if (!window.confirm(`Confirm your order of ₹${preview.total}?`)) return
+    if (preview.high_value_warning && !window.confirm('Additional approval required: this order exceeds ₹2,000. Do you explicitly approve this high-value order?')) return
 
     try {
       const response = await fetch(`${API_BASE}/api/orders/place`, {
@@ -411,6 +485,7 @@ const loadMenu = async (restaurant: Restaurant) => {
         body: JSON.stringify({
           confirmation_id: preview.confirmation_id,
           delivery_address: deliveryAddress.trim(),
+          high_value_approved: Boolean(preview.high_value_warning),
         }),
       })
       const data = await response.json()
@@ -427,6 +502,34 @@ const loadMenu = async (restaurant: Restaurant) => {
       await loadCart()
     } catch (err) {
       setPageError(err instanceof Error ? err.message : 'Order placement failed.')
+    }
+  }
+
+  const trackOrderFor = async (id: string) => {
+    setTrackLoading(true)
+    setPageError('')
+    try {
+      const response = await fetch(`${API_BASE}/api/orders/${encodeURIComponent(id)}`, { headers: authHeaders })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Could not find this order')
+      setTrackedOrder(data)
+      setOrderId(id)
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Order tracking failed')
+    } finally {
+      setTrackLoading(false)
+    }
+  }
+
+  const loadOrderHistory = async () => {
+    if (!token) return
+    try {
+      const response = await fetch(`${API_BASE}/api/orders`, { headers: authHeaders })
+      const data = await response.json()
+      if (!response.ok || !data.success) throw new Error(data.message || 'Could not load orders')
+      setOrderHistory(data.orders || [])
+    } catch (err) {
+      setPageError(err instanceof Error ? err.message : 'Could not load order history')
     }
   }
 
@@ -463,9 +566,8 @@ const loadMenu = async (restaurant: Restaurant) => {
     if (activePage === 'restaurants') {
       loadRestaurants()
     }
-    if (activePage === 'cart' && token) {
-      loadCart()
-    }
+    if (activePage === 'cart' && token) loadCart()
+    if (activePage === 'orders' && token) loadOrderHistory()
   }, [activePage, token])
 
 
@@ -524,7 +626,8 @@ useEffect(() => {
 
       {!token && (
         <div className="chat-notice">
-          Create your food profile to start chatting with Genie.
+          <span>Create your food profile to start chatting with Genie.</span>
+          <button type="button" onClick={() => setActivePage('discover')}>Set up profile</button>
         </div>
       )}
 
@@ -771,8 +874,7 @@ useEffect(() => {
                 <h3>Total: ₹{preview.total}</h3>
                 {preview.high_value_warning && (
                   <p className="error-message">
-                    High-value order: second approval is not yet enforced by the REST backend.
-                    Placement is disabled for safety.
+                    High-value order: an additional explicit approval will be requested before placement.
                   </p>
                 )}
                 <label htmlFor="delivery-address">Delivery address</label>
@@ -785,7 +887,7 @@ useEffect(() => {
                 <button
                   type="button"
                   onClick={placeOrder}
-                  disabled={preview.high_value_warning || deliveryAddress.trim().length < 5}
+                  disabled={deliveryAddress.trim().length < 5}
                 >
                   Confirm and place order
                 </button>
@@ -799,7 +901,17 @@ useEffect(() => {
         return (
           <main style={pageStyle}>
             <h2>My Orders</h2>
-            <p>Enter an order ID to check its current status.</p>
+            <p>Your recent orders appear here. Select an order to track its status.</p>
+            {orderHistory.map((order) => (
+              <article key={order.id} style={cardStyle}>
+                <h3>Order #{String(order.id).slice(0, 8)}</h3>
+                <p>{order.status} · ₹{order.total_amount}</p>
+                <p>{new Date(order.created_at).toLocaleString()}</p>
+                <button type="button" onClick={() => { setOrderId(order.id); void trackOrderFor(order.id) }}>Track this order</button>
+              </article>
+            ))}
+            {token && orderHistory.length === 0 && <p>No orders yet.</p>}
+            <p>Or enter an order ID manually:</p>
 
             <input
               value={orderId}
@@ -855,7 +967,7 @@ useEffect(() => {
         return (
           <main style={pageStyle}>
             <h2>Your Favourites</h2>
-            <p>Saved restaurants are stored in this browser session.</p>
+            <p>Your saved restaurants are kept on this device.</p>
             {favourites.length === 0 && <p>No favourites yet. Save a restaurant from the Restaurants page.</p>}
             {restaurants
               .filter((restaurant) => favourites.includes(restaurant.restaurant_id))
@@ -886,16 +998,22 @@ useEffect(() => {
         return (
           <main style={pageStyle}>
             <h2>Settings & Food Preferences</h2>
-            <section style={cardStyle}>
-              <h3>Your current preferences</h3>
-              <p>Diet: {diet}</p>
-              <p>City: {city}</p>
-              <p>Budget: ₹{budget}</p>
-              <p>Allergens: {allergens.length ? allergens.join(', ') : 'None selected'}</p>
+            <section style={{ ...cardStyle, maxWidth: 620 }}>
+              <h3>Your food preferences</h3>
               <p>Profile status: {token ? 'Connected' : 'Not created'}</p>
-              <button type="button" onClick={() => setActivePage('discover')}>
-                Edit preferences on Discover
-              </button>
+              <ProfilePanel
+                diet={diet}
+                setDiet={setDiet}
+                city={city}
+                setCity={setCity}
+                budget={budget}
+                setBudget={setBudget}
+                allergens={allergens}
+                toggleAllergen={toggleAllergen}
+                profileLoading={profileLoading}
+                token={token}
+                onSubmit={createProfile}
+              />
             </section>
           </main>
         )
@@ -916,6 +1034,7 @@ useEffect(() => {
       onNavigate={(page) => {
         setPageError('')
         setActivePage(page)
+        if (window.matchMedia('(max-width: 640px)').matches) setSidebarCollapsed(true)
       }}
       collapsed={sidebarCollapsed}
       onToggleSidebar={() => setSidebarCollapsed((value) => !value)}

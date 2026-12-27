@@ -1,0 +1,22 @@
+TWIGGY GENIE - CONSOLIDATED FRONTEND PATCH
+
+This ZIP contains the coordinated frontend files for the urgent sidebar/session fixes and profile-form design polish.
+
+FILES INCLUDED:
+- frontend/src/App.tsx
+- frontend/src/App.css (urgent layout fixes plus profile design styles merged)
+- frontend/src/components/layout/MainLayout.tsx
+- frontend/src/components/layout/Topbar.tsx
+- frontend/src/components/ProfilePanel.tsx
+
+APPLY:
+1. Close neither project nor terminals is required, but stop the frontend dev server with Ctrl+C before replacing files.
+2. Extract this ZIP directly into the project root folder: twiggy-genie-India-ai.
+3. Choose Replace files if Windows asks.
+4. Do not replace or edit backend files; this patch contains no backend files.
+5. Run `npm run build` and then `npm run dev` from the frontend folder.
+6. Test profile creation, profile update, refresh, mobile sidebar, and chat send.
+
+SAFETY:
+- No .env files, secrets, dependencies, or backend code are included.
+- This patch is frontend-only. It does not prove the backend/API works; runtime tests are still required.

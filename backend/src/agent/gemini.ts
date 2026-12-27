@@ -11,9 +11,9 @@ const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY!,
   httpOptions: {
     retryOptions: {
-      attempts: 5,
-      initialDelay: 2,
-      maxDelay: 30,
+      attempts: 2,
+      initialDelay: 1,
+      maxDelay: 2,
       expBase: 2,
       jitter: 1,
       httpStatusCodes: [429, 500, 502, 503, 504]

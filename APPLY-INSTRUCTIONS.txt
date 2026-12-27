@@ -1,0 +1,16 @@
+TWIGGY GENIE CHAT RELIABILITY PATCH
+
+Extract this ZIP into the project root: twiggy-genie-India-ai. Allow replacement of the three files.
+
+Files replaced:
+- backend/src/agent/gemini.ts
+- backend/src/routes/chat.ts
+- frontend/src/App.tsx
+
+Changes:
+- Gemini retries reduced from 5 attempts with up to 30-second backoff to 2 attempts with short backoff.
+- /api/chat returns a clear 503 for Gemini high-demand/rate-limit errors and a 504 after 35 seconds.
+- Frontend restores the unsent message into the input when chat fails, so it can be retried.
+
+No database, Supabase configuration, MCP tool schemas, or commerce routes are changed.
+After extraction, restart both dev servers. Run npm run build in backend and frontend.
