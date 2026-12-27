@@ -1,6 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "https://twiggy-backend-two.vercel.app/api/:path*" },
-    { "source": "/mcp", "destination": "https://twiggy-backend-two.vercel.app/mcp" }
+    { "source": "/api/:path*", "destination": "https://twiggy-backend-rose.vercel.app/api/:path*" },
+    { "source": "/mcp", "destination": "https://twiggy-backend-rose.vercel.app/mcp" }
   ]
 }
