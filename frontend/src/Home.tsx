@@ -516,10 +516,10 @@ export default function Page() {
   const meal = useMemo(() => mealByHour(), []);
 
   // Tabs live in the URL hash, so refresh and Back keep you on the same page.
-  const [view, setView] = useState(() => (window.location.hash === "#orders" ? "orders" : "chat"));
+  const [view, setView] = useState(() => (["orders", "restaurants"].includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : "chat"));
   const [dark, setDark] = useState(() => localStorage.getItem("twiggy_theme") !== "light");
   useEffect(() => {
-    const onHash = () => setView(window.location.hash === "#orders" ? "orders" : "chat");
+    const onHash = () => setView(["orders", "restaurants"].includes(window.location.hash.slice(1)) ? window.location.hash.slice(1) : "chat");
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -534,6 +534,12 @@ export default function Page() {
     const timer = setInterval(load, 8000);
     return () => clearInterval(timer);
   }, [token, activeOrderId]);
+  const [places, setPlaces] = useState<any[]>([]);
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    if (token && view === "restaurants")
+      api("/api/restaurants").then((r: any) => setPlaces(r.restaurants || [])).catch((e: any) => setErrorMsg(e.message));
+  }, [token, view]);
   async function cancelActiveOrder() {
     if (!window.confirm("Cancel this order?")) return;
     try {
@@ -767,10 +773,33 @@ export default function Page() {
         )}
 
         <nav className="tabs">
+          <strong className="brand">🌿 Twiggy Genie</strong>
           <a href="#chat" className={view === "chat" ? "on" : ""}>💬 Genie</a>
+          <a href="#restaurants" className={view === "restaurants" ? "on" : ""}>🍽️ Restaurants</a>
           <a href="#orders" className={view === "orders" ? "on" : ""}>🛵 Cart & tracking</a>
           <button onClick={() => setDark(!dark)}>{dark ? "☀️ Light" : "🌙 Dark"}</button>
         </nav>
+        {view === "restaurants" && (
+          <section>
+            <input className="search" placeholder="Search by name or cuisine…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <div className="cards">
+              {places
+                .filter((p) => `${p.name} ${p.cuisine}`.toLowerCase().includes(query.toLowerCase()))
+                .map((p) => (
+                  <article key={p.id || p.restaurant_id || p.name} className="card bg-white border border-slate-200">
+                    <h3>{p.name}</h3>
+                    <p className="text-slate-500">{p.cuisine} · ★ {p.rating} · {p.eta_minutes} min</p>
+                    <button
+                      disabled={p.is_open === false || loading}
+                      onClick={() => { window.location.hash = "chat"; sendMessage(`Order from ${p.name}, whatever they recommend`); }}
+                    >
+                      {p.is_open === false ? "Closed" : "Ask Genie to order"}
+                    </button>
+                  </article>
+                ))}
+            </div>
+          </section>
+        )}
         <div data-view={view} className="view-grid grid gap-4 lg:grid-cols-3">
           <section className="flex min-h-[70vh] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
             <div className="flex-1 space-y-3 overflow-y-auto p-4">

@@ -52,20 +52,11 @@ export async function POST(req: Request) {
       try {
         await send({ type: "start" });
 
-        if (isCancelRequest(lastUserText)) {
-          const empty = await clearUserCart(user);
-          const tcId = `cancel_${Date.now()}`;
-          await send({ type: "tool-call", toolCallId: tcId, name: "view_cart", input: { action: "clear_cart" } });
-          await send({ type: "tool-result", toolCallId: tcId, name: "view_cart", output: { ok: true, data: empty } });
-          await send({ type: "text", delta: "Order cancelled and cart cleared. Tell me whenever you want to order something else." });
-          return;
-        }
-
         const useDeterministic = !process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GENIE_DETERMINISTIC === "1";
 
         if (isAmbiguousRequest(lastUserText) && !(state?.lastConfirmationId && isAffirmative(lastUserText))) {
           await runDeterministicTurn(user, lastUserText, state, send);
-        } else if (useDeterministic) {
+        } else if (useDeterministic || isCancelRequest(lastUserText)) {
           await runDeterministicTurn(user, lastUserText, state, send);
         } else {
           await streamLlmAgentTurn(user, messages, state, send);
