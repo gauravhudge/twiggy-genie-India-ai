@@ -9,15 +9,48 @@ export const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
   Pune: { lat: 18.5204, lng: 73.8567 },
 };
 
+const ALLERGEN_ALIASES: Record<string, string> = {
+  peanut: "peanut",
+  peanuts: "peanut",
+  groundnut: "peanut",
+  groundnuts: "peanut",
+  dairy: "dairy",
+  milk: "dairy",
+  lactose: "dairy",
+  gluten: "gluten",
+  wheat: "gluten",
+  soy: "soy",
+  soya: "soy",
+  soybean: "soy",
+  soybeans: "soy",
+  tree_nut: "tree_nut",
+  tree_nuts: "tree_nut",
+  "tree nut": "tree_nut",
+  "tree nuts": "tree_nut",
+  egg: "egg",
+  eggs: "egg",
+  shellfish: "shellfish",
+  prawn: "shellfish",
+  prawns: "shellfish",
+  shrimp: "shellfish",
+  crab: "shellfish",
+  lobster: "shellfish",
+};
+
+function canonicalAllergen(value: unknown): string {
+  const key = String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  return ALLERGEN_ALIASES[key] || key;
+}
+
 export function normalizeAllergens(input: unknown): string[] {
   if (!input) return [];
-  if (Array.isArray(input)) {
-    return input.map((x) => String(x).trim().toLowerCase()).filter(Boolean);
-  }
-  return String(input)
-    .split(";")
-    .map((x) => x.trim().toLowerCase())
-    .filter(Boolean);
+  const values = Array.isArray(input)
+    ? input
+    : String(input).split(/[;,]/);
+  return [...new Set(values.map(canonicalAllergen).filter(Boolean))];
 }
 
 export function dietAllows(
@@ -36,9 +69,9 @@ export function findConflictingAllergen(
   dishAllergens: string[],
   userAllergens: string[]
 ): string | null {
-  const userSet = new Set(userAllergens.map((a) => a.toLowerCase()));
+  const userSet = new Set(normalizeAllergens(userAllergens));
   for (const a of dishAllergens) {
-    if (userSet.has(String(a).toLowerCase())) return String(a);
+    if (userSet.has(canonicalAllergen(a))) return String(a);
   }
   return null;
 }

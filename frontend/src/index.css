@@ -47,3 +47,48 @@ button:hover,.tabs a:hover{transform:translateY(-2px);filter:brightness(1.1)}
   .brand{display:block;font-size:18px;padding:0 8px 16px}
   main{padding-left:244px!important}
 }
+
+
+/* Final responsive polish: preserve the existing Twiggy layout and colors. */
+html, body, #root { min-height: 100%; }
+html.dark { color-scheme: dark; }
+html:not(.dark) { color-scheme: light; }
+html, body { width: 100%; overflow-x: hidden; }
+body { margin: 0; }
+button, input, select, textarea { min-width: 0; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid #10b981;
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  main { padding: 12px 12px calc(88px + env(safe-area-inset-bottom)) !important; }
+  .tabs {
+    left: 0; right: 0; bottom: 0;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    gap: 6px;
+    background: rgba(15, 17, 21, .96);
+    border-top: 1px solid #313846;
+    backdrop-filter: blur(14px);
+  }
+  .tabs a, .tabs button {
+    min-height: 44px;
+    padding: 9px 5px;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+  .brand { display: none !important; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .search { font-size: 16px; }
+  .view-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .view-grid > section { min-height: 58vh !important; }
+  .view-grid > aside { min-width: 0; }
+  header { align-items: flex-start !important; }
+  header > div:last-child { width: 100%; justify-content: flex-start; }
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .view-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}

@@ -29,6 +29,13 @@ assert.doesNotMatch(
 
 assert.ok(computeEtaMinutes(10, 12.97, 77.59, 12.97, 77.59) >= 13);
 assert.deepEqual(normalizeAllergens("peanut;tree_nut"), ["peanut", "tree_nut"]);
+assert.deepEqual(normalizeAllergens("peanuts, milk, soya, tree nut"), [
+  "peanut", "dairy", "soy", "tree_nut",
+]);
+assert.equal(findConflictingAllergen(["peanut"], ["peanuts"]), "peanut");
+assert.equal(findConflictingAllergen(["dairy"], ["milk"]), "dairy");
+assert.equal(findConflictingAllergen(["soy"], ["soya"]), "soy");
+assert.equal(findConflictingAllergen(["tree_nut"], ["tree nuts"]), "tree_nut");
 
 assert.equal(parseBudget("order something spicy under 300 that arrives in 30 minutes"), 300);
 assert.equal(parseEta("order something spicy under 300 that arrives in 30 minutes"), 30);

@@ -137,14 +137,21 @@ export default function Page() {
   }, [token, messages, activeOrderId]);
 
   async function api(path: string, opts: RequestInit = {}, tok = token) {
-    const res = await fetch(path, {
-      ...opts,
-      headers: {
-        ...(opts.body ? { "Content-Type": "application/json" } : {}),
-        ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
-        ...(opts.headers || {}),
-      },
-    });
+    let res: Response;
+    try {
+      res = await fetch(path, {
+        ...opts,
+        headers: {
+          ...(opts.body ? { "Content-Type": "application/json" } : {}),
+          ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
+          ...(opts.headers || {}),
+        },
+      });
+    } catch {
+      throw new Error(
+        "Cannot reach the Twiggy backend. For local testing, start the backend on port 3000; on Vercel, verify the frontend API rewrite points to your deployed backend."
+      );
+    }
     const text = await res.text();
     let data: any = null;
     try {
@@ -215,11 +222,18 @@ export default function Page() {
   async function demoLogin(profile: any) {
     setErrorMsg("");
     try {
-      const res = await fetch("/api/eval/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(profile),
-      });
+      let res: Response;
+      try {
+        res = await fetch("/api/eval/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(profile),
+        });
+      } catch {
+        throw new Error(
+          "Cannot reach the Twiggy backend. Start the backend on port 3000 or check the Vercel frontend rewrite."
+        );
+      }
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Demo login failed");
       localStorage.setItem("twiggy_token", data.token);
@@ -284,41 +298,11 @@ export default function Page() {
     }
   }
 
-  async function subscribeOrderStream(orderId: string, msgId: string) {
+  function subscribeOrderStream(orderId: string, _msgId: string) {
+    // Order status is refreshed by the authenticated polling effect below.
+    // The previous /stream request had no matching backend route and always failed.
     setActiveOrderId(orderId);
     window.location.hash = "orders";
-    try {
-      const res = await fetch(`/api/orders/${orderId}/stream`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.body) return;
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        let idx;
-        while ((idx = buf.indexOf("\n\n")) >= 0) {
-          const chunk = buf.slice(0, idx);
-          buf = buf.slice(idx + 2);
-          for (const line of chunk.split("\n")) {
-            if (!line.startsWith("data:")) continue;
-            try {
-              const evt = JSON.parse(line.slice(5).trim());
-              if (evt?.order) {
-                const ord = evt.order;
-                setActiveOrder(ord);
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === msgId ? { ...m, order: ord } : m))
-                );
-              }
-            } catch {}
-          }
-        }
-      }
-    } catch {}
   }
 
   async function sendMessage(textOverride?: string) {
