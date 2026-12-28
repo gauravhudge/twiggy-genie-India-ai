@@ -44,28 +44,28 @@ export async function PATCH(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  await advanceOrderStatus(id);
-  const fresh = await sql`SELECT * FROM orders WHERE id = ${id} LIMIT 1`;
-  const order = fresh[0] as any;
-  if (order.status === "CANCELLED") {
-    return NextResponse.json(
-      { error: "Order already cancelled" },
-      { status: 400 }
-    );
-  }
-  if (order.status !== "PLACED" && order.status !== "ACCEPTED") {
-    return NextResponse.json(
-      { error: `Cannot cancel order in status ${order.status}` },
-      { status: 400 }
-    );
-  }
-
-  await sql`
-    UPDATE orders SET status = 'CANCELLED', status_updated_at = NOW()
+  // Do not advance the simulator before cancellation. The previous sequence
+  // could move a fresh order to PREPARING before checking eligibility.
+  const updated = await sql`
+    UPDATE orders
+    SET status = 'CANCELLED', status_updated_at = NOW()
     WHERE id = ${id}
+      AND user_id = ${user.id}
+      AND status IN ('PLACED', 'ACCEPTED')
+    RETURNING *
   `;
+  if (!updated.length) {
+    const current = await sql`
+      SELECT status FROM orders WHERE id = ${id} AND user_id = ${user.id} LIMIT 1
+    `;
+    const status = current[0]?.status || "UNKNOWN";
+    return NextResponse.json(
+      { error: status === "CANCELLED" ? "Order already cancelled" : `Cannot cancel order in status ${status}` },
+      { status: 409 }
+    );
+  }
   await sql`
     INSERT INTO order_events (order_id, status) VALUES (${id}, 'CANCELLED')
   `;
-  return NextResponse.json({ order: { ...order, status: "CANCELLED" } });
+  return NextResponse.json({ order: updated[0] });
 }

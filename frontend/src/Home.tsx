@@ -79,6 +79,7 @@ export default function Page() {
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [signupDiet, setSignupDiet] = useState("veg");
   const [signupCity, setSignupCity] = useState("Bengaluru");
   const [signupAllergens, setSignupAllergens] = useState("");
@@ -520,140 +521,111 @@ export default function Page() {
   }, [token, activeOrderId]);
   const [places, setPlaces] = useState<any[]>([]);
   const [query, setQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [restaurantLoading, setRestaurantLoading] = useState(false);
+  const [expandedMenus, setExpandedMenus] = useState<Record<string, any[]>>({});
+  const [menuLoadingId, setMenuLoadingId] = useState<string | null>(null);
   useEffect(() => {
-    if (token && view === "restaurants")
-      api("/api/restaurants").then((r: any) => setPlaces(r.restaurants || [])).catch((e: any) => setErrorMsg(e.message));
-  }, [token, view]);
+    if (!token || view !== "restaurants") return;
+    let cancelled = false;
+    setRestaurantLoading(true);
+    const params = new URLSearchParams();
+    if (selectedCategory) params.set("category", selectedCategory);
+    api(`/api/restaurants${params.size ? `?${params.toString()}` : ""}`)
+      .then((r: any) => { if (!cancelled) setPlaces(r.restaurants || []); })
+      .catch((e: any) => { if (!cancelled) setErrorMsg(e.message); })
+      .finally(() => { if (!cancelled) setRestaurantLoading(false); });
+    return () => { cancelled = true; };
+  }, [token, view, selectedCategory]);
+  async function toggleRestaurantMenu(restaurantId: string) {
+    if (expandedMenus[restaurantId]) {
+      setExpandedMenus((prev) => { const next = { ...prev }; delete next[restaurantId]; return next; });
+      return;
+    }
+    setMenuLoadingId(restaurantId);
+    try {
+      const result: any = await api(`/api/restaurants/${restaurantId}/menu`);
+      setExpandedMenus((prev) => ({ ...prev, [restaurantId]: result.menu || [] }));
+    } catch (e: any) {
+      setErrorMsg(e?.message || "Could not load this restaurant menu");
+    } finally {
+      setMenuLoadingId(null);
+    }
+  }
   async function cancelActiveOrder() {
-    if (!window.confirm("Cancel this order?")) return;
+    if (!activeOrderId || !window.confirm("Are you sure you want to cancel this order?")) return;
+    setErrorMsg("");
     try {
       const r: any = await api(`/api/orders/${activeOrderId}`, { method: "PATCH" });
-      setActiveOrder(r.order);
+      setActiveOrder(r.order || r);
+      if ((r.order || r).status === "CANCELLED") {
+        setMessages((prev) => [...prev, { id: `sys_${Date.now()}`, role: "assistant", content: "Your order has been cancelled successfully." }]);
+      }
     } catch (e: any) {
-      setErrorMsg(e?.message || "Could not cancel the order");
+      setErrorMsg(e?.message || "Could not cancel the order. It may already be preparing.");
+      try {
+        const latest: any = await api(`/api/orders/${activeOrderId}`);
+        setActiveOrder(latest.order || latest);
+      } catch {}
     }
   }
 
   if (!token || !user) {
     return (
-      <main className="min-h-screen bg-slate-50 p-4 md:p-8">
-        <div className="mx-auto max-w-2xl">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm md:p-8">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-xl font-bold text-white">
-                T
+      <main className="auth-shell min-h-screen">
+        <div className="auth-topbar">
+          <a className="auth-brand" href="#"><span className="auth-brand-mark">T</span><span>Twiggy<span>Genie</span></span></a>
+          <div className="auth-top-note"><span className="auth-live-dot" /> Your cravings, intelligently delivered</div>
+        </div>
+        <div className="auth-layout">
+          <section className="auth-form-side">
+            <div className="auth-form-wrap">
+              <div className="auth-mobile-mark">🍃</div>
+              <p className="auth-eyebrow">WELCOME TO A BETTER FOOD EXPERIENCE</p>
+              <h1>{authMode === "login" ? "Good food. Great to see you." : "Your next favourite meal starts here."}</h1>
+              <p className="auth-subtitle">{authMode === "login" ? "Sign in and let your personal food genie take care of the cravings." : "Create your account and get food picks made around your taste."}</p>
+              {errorMsg && <div className="auth-error" role="alert">{errorMsg}</div>}
+              <div className="auth-mode-switch" role="tablist" aria-label="Account access">
+                <button type="button" role="tab" aria-selected={authMode === "login"} className={authMode === "login" ? "active" : ""} onClick={() => { setAuthMode("login"); setErrorMsg(""); }}>Sign in</button>
+                <button type="button" role="tab" aria-selected={authMode === "signup"} className={authMode === "signup" ? "active" : ""} onClick={() => { setAuthMode("signup"); setErrorMsg(""); }}>Create account</button>
               </div>
-              <div>
-                <h1 className="text-xl font-bold">Twiggy Genie</h1>
-                <p className="text-sm text-slate-500">
-                  AI food ordering with MCP tools, guardrails & confirmation flow
-                </p>
+              <form onSubmit={submitAuth} className="auth-form">
+                <label htmlFor="twiggy-email">Email address</label>
+                <div className="auth-input-wrap"><span aria-hidden="true">✉</span><input id="twiggy-email" autoComplete="email" placeholder="you@example.com" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
+                <div className="auth-password-label"><label htmlFor="twiggy-password">Password</label>{authMode === "login" && <span>Welcome back!</span>}</div>
+                <div className="auth-input-wrap"><span aria-hidden="true">⌑</span><input id="twiggy-password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="Enter your password" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} minLength={6} required /><button className="auth-show-password" type="button" onClick={() => setShowPassword(v => !v)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button></div>
+                {authMode === "signup" && (
+                  <div className="auth-preferences">
+                    <div><label htmlFor="signup-diet">Food preference</label><select id="signup-diet" value={signupDiet} onChange={(e) => setSignupDiet(e.target.value)}>{DIETS.map((d) => <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>)}</select></div>
+                    <div><label htmlFor="signup-city">Your city</label><select id="signup-city" value={signupCity} onChange={(e) => setSignupCity(e.target.value)}>{CITIES.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                    <div><label htmlFor="signup-allergens">Allergies / allergens</label><input id="signup-allergens" placeholder="e.g. peanuts, dairy" value={signupAllergens} onChange={(e) => setSignupAllergens(e.target.value)} /></div>
+                    <div><label htmlFor="signup-budget">Meal budget (₹)</label><input id="signup-budget" type="number" min="1" value={signupBudget} onChange={(e) => setSignupBudget(e.target.value)} /></div>
+                    <div className="auth-full-field"><label htmlFor="signup-address">Delivery address</label><input id="signup-address" placeholder="Area, street and house number" value={signupAddress} onChange={(e) => setSignupAddress(e.target.value)} /></div>
+                  </div>
+                )}
+                <button className="auth-submit" type="submit">{authMode === "login" ? "Sign in to Twiggy Genie" : "Create my account"}<span>→</span></button>
+              </form>
+              <div className="auth-divider"><span>OR TRY A QUICK DEMO</span></div>
+              <div className="auth-demo-list">
+                {DEMOS.map((d, i) => <button type="button" key={d.label} onClick={() => demoLogin(d.profile)}><span className="auth-demo-icon">{["🥗", "🌿", "🍜"][i]}</span><span><b>{["Veg explorer", "Jain preference", "Allergy-aware foodie"][i]}</b><small>{d.profile.city} · {d.profile.diet}</small></span><span className="auth-demo-arrow">↗</span></button>)}
               </div>
+              <p className="auth-legal">By continuing, you agree to our terms of use and privacy policy.</p>
             </div>
-            {errorMsg && (
-              <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                {errorMsg}
+          </section>
+          <aside className="auth-visual">
+            <div className="auth-visual-overlay" />
+            <div className="auth-visual-content">
+              <div className="auth-pill"><span>✦</span> YOUR PERSONAL AI FOOD COMPANION</div>
+              <h2>Eat what you love.<br/><em>We’ll handle the rest.</em></h2>
+              <p>Discover dishes, find restaurants and build your perfect order — with a little help from Genie.</p>
+              <div className="auth-feature-stack">
+                <div><span>✧</span><section><b>Made for your taste</b><small>Food picks based on your preferences and budget.</small></section></div>
+                <div><span>♡</span><section><b>Allergy-aware choices</b><small>Diet and allergen guardrails built into ordering.</small></section></div>
+                <div><span>⌁</span><section><b>Chat your way to a meal</b><small>Tell Genie what you’re craving in plain language.</small></section></div>
               </div>
-            )}
-            <div className="mb-4 grid gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Try instantly (creates fresh eval token)
-              </p>
-              {DEMOS.map((d) => (
-                <button
-                  key={d.label}
-                  onClick={() => demoLogin(d.profile)}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-left text-sm font-medium text-emerald-800 hover:bg-emerald-100"
-                >
-                  {d.label}
-                </button>
-              ))}
+              <div className="auth-visual-footer"><span>✦</span> A smarter way to satisfy every craving.</div>
             </div>
-            <div className="mb-3 flex gap-2">
-              <button
-                onClick={() => setAuthMode("login")}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                  authMode === "login" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
-                }`}
-              >
-                Log in
-              </button>
-              <button
-                onClick={() => setAuthMode("signup")}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
-                  authMode === "signup" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
-                }`}
-              >
-                Sign up
-              </button>
-            </div>
-            <form onSubmit={submitAuth} className="grid gap-3">
-              <input
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                placeholder="Email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-              <input
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                placeholder="Password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              {authMode === "signup" && (
-                <div className="grid grid-cols-2 gap-3">
-                  <select
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    value={signupDiet}
-                    onChange={(e) => setSignupDiet(e.target.value)}
-                  >
-                    {DIETS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    value={signupCity}
-                    onChange={(e) => setSignupCity(e.target.value)}
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="Allergens (comma separated)"
-                    value={signupAllergens}
-                    onChange={(e) => setSignupAllergens(e.target.value)}
-                  />
-                  <input
-                    className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="Budget ₹"
-                    type="number"
-                    value={signupBudget}
-                    onChange={(e) => setSignupBudget(e.target.value)}
-                  />
-                  <input
-                    className="col-span-2 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                    placeholder="Address"
-                    value={signupAddress}
-                    onChange={(e) => setSignupAddress(e.target.value)}
-                  />
-                </div>
-              )}
-              <button className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700">
-                {authMode === "login" ? "Log in" : "Create account"}
-              </button>
-            </form>
-          </div>
+          </aside>
         </div>
       </main>
     );
@@ -764,28 +736,93 @@ export default function Page() {
           <button onClick={() => setDark(!dark)}>{dark ? "☀️ Light" : "🌙 Dark"}</button>
         </nav>
         {view === "restaurants" && (
-          <section>
-            <input className="search" placeholder="Search by name or cuisine…" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <div className="cards">
-              {places
-                .filter((p) => `${p.name} ${p.cuisine}`.toLowerCase().includes(query.toLowerCase()))
-                .map((p) => (
-                  <article key={p.id || p.restaurant_id || p.name} className="card bg-white border border-slate-200">
-                    <h3>{p.name}</h3>
-                    <p className="text-slate-500">{p.cuisine} · ★ {p.rating} · {p.eta_minutes} min</p>
-                    <button
-                      disabled={p.is_open === false || loading}
-                      onClick={() => { window.location.hash = "chat"; sendMessage(`Order from ${p.name}, whatever they recommend`); }}
-                    >
-                      {p.is_open === false ? "Closed" : "Ask Genie to order"}
-                    </button>
-                  </article>
-                ))}
+          <section className="restaurant-discovery">
+            <div className="discovery-hero">
+              <div className="discovery-hero-copy">
+                <span className="eyebrow">GOOD FOOD. SMARTER CHOICES.</span>
+                <h2>Cravings, meet your <em>Genie.</em></h2>
+                <p>Discover restaurants around you, then let Twiggy Genie help you order around your taste, budget and food preferences.</p>
+                <button type="button" onClick={() => { window.location.hash = "chat"; }}>Chat with Genie <span aria-hidden="true">→</span></button>
+                <div className="hero-proof"><span>✦</span> Personalised picks · Dietary-aware ordering</div>
+              </div>
+              <div className="discovery-hero-art" role="img" aria-label="A spread of freshly prepared food" />
+              <div className="hero-sticker">Fresh<br/><strong>& tasty</strong></div>
             </div>
+            <div className="menu-explore">
+              <div className="section-heading">
+                <div><span className="eyebrow">FIND YOUR FAVOURITE</span><h2>Explore food moods</h2></div>
+                <span className="section-note">Choose a cuisine to filter restaurants</span>
+              </div>
+              <div className="menu-category-list">
+                {[
+                  ["Salad", "menu_1.png"], ["Rolls", "menu_2.png"], ["Desserts", "menu_3.png"],
+                  ["Sandwich", "menu_4.png"], ["Cake", "menu_5.png"], ["Pure Veg", "menu_6.png"],
+                  ["Pasta", "menu_7.png"], ["Noodles", "menu_8.png"]
+                ].map(([name, image]) => (
+                  <button type="button" className={`menu-category ${selectedCategory.toLowerCase() === name.toLowerCase() ? "selected" : ""}`} key={name} onClick={() => setSelectedCategory(selectedCategory === name ? "" : name)}>
+                    <img src={`/twiggy-food/${image}`} alt="" loading="lazy" />
+                    <span>{name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="restaurant-list-heading">
+              <div><span className="eyebrow">CURATED FOR YOU</span><h2>Restaurants to explore</h2></div>
+              <span className="section-note">Based on your selected city and preferences</span>
+            </div>
+            <input className="search" placeholder="Search by restaurant name or cuisine…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            {selectedCategory && <p className="category-active">{places[0]?.category_fallback ? `No exact ${selectedCategory.toLowerCase()} matches in this city yet — showing restaurants with available menu alternatives.` : `Showing restaurants with ${selectedCategory.toLowerCase()} options.`} · <button type="button" onClick={() => setSelectedCategory("")}>Clear filter</button></p>}
+            {restaurantLoading ? <div className="restaurant-loading">Finding restaurants and matching dishes…</div> : (
+              <div className="cards restaurant-cards">
+                {places
+                  .filter((p) => `${p.name} ${p.cuisine}`.toLowerCase().includes(query.toLowerCase()) || (p.preview_dishes || []).some((d: any) => d.name.toLowerCase().includes(query.toLowerCase())))
+                  .map((p, index) => (
+                    <article key={p.id || p.restaurant_id || p.name} className="card restaurant-card">
+                      <div className="restaurant-cover">
+                        <img src={`/twiggy-food/food_${(index % 32) + 1}.png`} alt={`${p.name} food`} loading="lazy" />
+                        <span className={`restaurant-open ${p.is_open === false ? "closed" : ""}`}>{p.is_open === false ? "Currently closed" : "Open now"}</span>
+                      </div>
+                      <div className="restaurant-card-body">
+                        <div className="restaurant-title-row"><h3>{p.name}</h3><span>★ {Number(p.rating || 0).toFixed(1)}</span></div>
+                        <p className="restaurant-meta">{p.cuisine} <span>•</span> {p.eta_minutes} min <span>•</span> from ₹{p.cheapest_valid_price}</p>
+                        <div className="dish-preview-list">
+                          {(p.preview_dishes || []).slice(0, 3).map((dish: any, dishIndex: number) => (
+                            <div className="dish-preview" key={dish.id}>
+                              <img src={`/twiggy-food/food_${((index * 3 + dishIndex) % 32) + 1}.png`} alt={dish.name} loading="lazy" />
+                              <span>{dish.name}</span><strong>₹{dish.price}</strong>
+                            </div>
+                          ))}
+                        </div>
+                        <button className="restaurant-order-button" onClick={() => toggleRestaurantMenu(p.id)} disabled={menuLoadingId === p.id}>
+                          {menuLoadingId === p.id ? "Loading menu…" : expandedMenus[p.id] ? "Hide full menu" : "View full menu & photos"}
+                        </button>
+                        {expandedMenus[p.id] && (
+                          <div className="full-menu-list">
+                            <h4>Full menu · {expandedMenus[p.id].length} dishes</h4>
+                            {expandedMenus[p.id].map((dish: any, dishIndex: number) => (
+                              <div className="full-menu-dish" key={dish.id}>
+                                <img src={`/twiggy-food/food_${((index * 7 + dishIndex) % 32) + 1}.png`} alt={dish.name} loading="lazy" />
+                                <div className="full-menu-info"><strong>{dish.name}</strong><span>₹{dish.price} · {dish.veg_type || "menu item"}</span>{dish.allowed_for_you === false && <small>Not available for your dietary profile</small>}</div>
+                                <button disabled={dish.allowed_for_you === false || p.is_open === false} onClick={() => { window.location.hash = "chat"; sendMessage(`Add ${dish.name} from ${p.name} to my cart`); }}>Ask Genie</button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                {!places.length && <div className="restaurant-empty">No restaurants found{selectedCategory ? ` with ${selectedCategory.toLowerCase()} dishes` : ""}. Try another category or clear the filter.</div>}
+              </div>
+            )}
           </section>
         )}
         <div data-view={view} className="view-grid grid gap-4 lg:grid-cols-3">
-          <section className="flex min-h-[70vh] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
+          <section className="genie-chat-panel flex min-h-[70vh] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-2">
+            <div className="genie-chat-heading">
+              <div className="genie-avatar">✦</div>
+              <div><h2>Genie Concierge</h2><p>Personalised recommendations · Dietary-aware ordering · Secure order confirmation</p></div>
+              <span className="genie-online">READY TO HELP</span>
+            </div>
             <div className="flex-1 space-y-3 overflow-y-auto p-4">
               {messages.map((m) => (
                 <div
@@ -799,33 +836,6 @@ export default function Page() {
                         : "bg-slate-100 text-slate-900"
                     }`}
                   >
-                    {m.role === "assistant" && (m.toolEvents?.length || 0) > 0 && (
-                      <div className="mb-2 space-y-1">
-                        {m.toolEvents!.map((t) => (
-                          <div
-                            key={t.id}
-                            className={`rounded-lg border px-2 py-1 text-[11px] ${
-                              t.status === "error"
-                                ? "border-red-200 bg-red-50 text-red-700"
-                                : t.status === "running"
-                                ? "border-amber-200 bg-amber-50 text-amber-800"
-                                : "border-slate-200 bg-white text-slate-600"
-                            }`}
-                          >
-                            <div className="font-semibold">
-                              🔧 {t.name}{" "}
-                              <span className="font-normal opacity-75">
-                                {shortJson(t.input)}
-                              </span>
-                            </div>
-                            {t.error && <div className="mt-0.5">{t.error}</div>}
-                            {!t.error && t.output?.ok === false && (
-                              <div className="mt-0.5">{t.output.error}</div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
                     <div className="whitespace-pre-wrap">{m.content}</div>
                     {m.preview && (
                       <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
@@ -1020,8 +1030,8 @@ export default function Page() {
             </div>
 
             {activeOrderId && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h2 className="mb-2 text-sm font-bold">Live Order Tracking</h2>
+              <div className="tracking-card">
+                <div className="tracking-heading"><div><span className="eyebrow">ORDER UPDATES</span><h2>Track your order</h2></div><span className="tracking-live">● Live</span></div>
                 <div className="text-xs text-slate-700">
                   <div className="font-semibold">
                     Order {String(activeOrderId).slice(0, 8)}…

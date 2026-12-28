@@ -8,9 +8,9 @@ export const STATUS_FLOW = [
   "DELIVERED",
 ] as const;
 
-const STAGE_SECONDS = Math.max(1, Number(process.env.ORDER_SIM_STAGE_SECONDS || 2));
+const STAGE_SECONDS = Math.max(1, Number(process.env.ORDER_SIM_STAGE_SECONDS || 120));
 
-// Deterministic serverless-safe simulator: 2s per stage => delivered in ~8s
+// Deterministic serverless-safe simulator: 120s per stage by default; configurable with ORDER_SIM_STAGE_SECONDS.
 export async function advanceOrderStatus(orderId: string) {
   const rows = await sql`
     SELECT id, status, created_at FROM orders WHERE id = ${orderId} LIMIT 1
